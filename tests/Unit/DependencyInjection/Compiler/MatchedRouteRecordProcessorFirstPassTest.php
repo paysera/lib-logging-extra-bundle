@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace Paysera\LoggingExtraBundle\Tests\Unit\DependencyInjection\Compiler;
 
 use Paysera\LoggingExtraBundle\DependencyInjection\Compiler\MatchedRouteRecordProcessorFirstPass;
+use Paysera\LoggingExtraBundle\PayseraLoggingExtraBundle;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\DependencyInjection\ChildDefinition;
+use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
+use Symfony\Component\DependencyInjection\Compiler\PassConfig;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\Definition;
 use Symfony\Component\DependencyInjection\Reference;
@@ -15,31 +18,10 @@ class MatchedRouteRecordProcessorFirstPassTest extends TestCase
 {
     private const PROCESSOR_ID = 'paysera_logging_extra.processor.matched_route_record';
 
-    public function testMovesPrototypeCallToTheEndOfEveryChildLogger(): void
+    public function testMovesProcessorCallToTheEndOfEachDefinitionThatHasIt(): void
     {
         $container = new ContainerBuilder();
-        $prototype = $container->setDefinition('monolog.logger_prototype', new Definition());
-        $prototype->addMethodCall('pushProcessor', [new Reference('first')]);
-        $prototype->addMethodCall('pushProcessor', [new Reference(self::PROCESSOR_ID)]);
-        $prototype->addMethodCall('pushProcessor', [new Reference('second')]);
-        $requestLogger = $container->setDefinition('monolog.logger.request', new ChildDefinition('monolog.logger_prototype'));
-        $requestLogger->addMethodCall('pushProcessor', [new Reference('channel')]);
-        $appLogger = $container->setDefinition('monolog.logger', new ChildDefinition('monolog.logger_prototype'));
-        $otherChild = $container->setDefinition('other', new ChildDefinition('other_parent'));
-
-        (new MatchedRouteRecordProcessorFirstPass())->process($container);
-
-        $this->assertSame(['first', 'second'], $this->pushedProcessors($prototype));
-        $this->assertSame(['channel', self::PROCESSOR_ID], $this->pushedProcessors($requestLogger));
-        $this->assertSame([self::PROCESSOR_ID], $this->pushedProcessors($appLogger));
-        $this->assertSame([], $this->pushedProcessors($otherChild));
-    }
-
-    public function testMovesCallToTheEndOfEachLoggerThatHasIt(): void
-    {
-        $container = new ContainerBuilder();
-        $container->setDefinition('monolog.logger_prototype', new Definition());
-        $logger = $container->setDefinition('monolog.logger.request', new ChildDefinition('monolog.logger_prototype'));
+        $logger = $container->setDefinition('monolog.logger.request', new Definition());
         $logger->addMethodCall('pushProcessor', [new Reference(self::PROCESSOR_ID)]);
         $logger->addMethodCall('useMicrosecondTimestamps', [true]);
         $logger->addMethodCall('pushProcessor', [new Reference('channel')]);
@@ -56,15 +38,54 @@ class MatchedRouteRecordProcessorFirstPassTest extends TestCase
     public function testLeavesDefinitionsWithoutTheProcessorUnchanged(): void
     {
         $container = new ContainerBuilder();
-        $prototype = $container->setDefinition('monolog.logger_prototype', new Definition());
-        $prototype->addMethodCall('pushProcessor', [new Reference('first')]);
-        $logger = $container->setDefinition('monolog.logger', new ChildDefinition('monolog.logger_prototype'));
-        $logger->addMethodCall('pushProcessor', [new Reference('channel')]);
+        $logger = $container->setDefinition('monolog.logger', new Definition());
+        $logger->addMethodCall('pushProcessor', [new Reference('first')]);
+        $logger->addMethodCall('pushProcessor', [new Reference('second')]);
 
         (new MatchedRouteRecordProcessorFirstPass())->process($container);
 
-        $this->assertSame(['first'], $this->pushedProcessors($prototype));
-        $this->assertSame(['channel'], $this->pushedProcessors($logger));
+        $this->assertSame(['first', 'second'], $this->pushedProcessors($logger));
+    }
+
+    public function testRunsAfterChildLoggersInheritPrototypeCalls(): void
+    {
+        $container = new ContainerBuilder();
+        $prototype = $container->setDefinition('monolog.logger_prototype', new Definition(\stdClass::class));
+        $prototype->setAbstract(true);
+        $prototype->addMethodCall('pushProcessor', [new Reference(self::PROCESSOR_ID)]);
+        $prototype->addMethodCall('pushProcessor', [new Reference('every_channel')]);
+        foreach ([self::PROCESSOR_ID, 'every_channel', 'channel', 'late_channel'] as $processorId) {
+            $container->setDefinition($processorId, new Definition(\stdClass::class))->setPublic(true);
+        }
+        $requestLogger = new ChildDefinition('monolog.logger_prototype');
+        $requestLogger->setPublic(true);
+        $requestLogger->addMethodCall('pushProcessor', [new Reference('channel')]);
+        $container->setDefinition('monolog.logger.request', $requestLogger);
+        $container->addCompilerPass(
+            new class () implements CompilerPassInterface {
+                public function process(ContainerBuilder $container): void
+                {
+                    $lateLogger = new ChildDefinition('monolog.logger_prototype');
+                    $lateLogger->setPublic(true);
+                    $lateLogger->addMethodCall('pushProcessor', [new Reference('late_channel')]);
+                    $container->setDefinition('monolog.logger.late', $lateLogger);
+                }
+            },
+            PassConfig::TYPE_BEFORE_OPTIMIZATION,
+            -1000
+        );
+        (new PayseraLoggingExtraBundle())->build($container);
+
+        $container->compile();
+
+        $this->assertSame(
+            ['every_channel', 'channel', self::PROCESSOR_ID],
+            $this->pushedProcessors($container->getDefinition('monolog.logger.request'))
+        );
+        $this->assertSame(
+            ['every_channel', 'late_channel', self::PROCESSOR_ID],
+            $this->pushedProcessors($container->getDefinition('monolog.logger.late'))
+        );
     }
 
     /**

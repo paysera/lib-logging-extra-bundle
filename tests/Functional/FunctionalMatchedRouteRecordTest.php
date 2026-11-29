@@ -29,6 +29,20 @@ class FunctionalMatchedRouteRecordTest extends FunctionalTestCase
         $this->assertStringContainsString('***', json_encode($message->toArray()));
     }
 
+    public function testApplicationChannelRecordIsRedactedBeforeApplicationProcessors(): void
+    {
+        $container = $this->setUpContainer('route_parameters_masked.yml');
+
+        $container->get('public_logger')->info('Application record', [
+            'request_uri' => 'http://localhost/avatar/routeuser12345.jpg?sample1234',
+            'route_parameters' => ['userId' => 'routeuser12345'],
+        ]);
+        $message = $this->findMessage($container, 'Application record');
+
+        $this->assertNamesOnly($message);
+        $this->assertStringContainsString('***', json_encode($message->toArray()));
+    }
+
     public function provideApplicationProcessorCases(): array
     {
         return [
@@ -41,12 +55,17 @@ class FunctionalMatchedRouteRecordTest extends FunctionalTestCase
     {
         $this->handleRequest(Request::create('/avatar/routeuser12345.jpg?sample1234'));
 
+        return $this->findMessage($container, 'Matched route');
+    }
+
+    private function findMessage(ContainerInterface $container, string $prefix): Message
+    {
         /** @var TestGraylogHandler $graylogHandler */
         $graylogHandler = $container->get('graylog_handler');
         $messages = array_values(array_filter(
             $graylogHandler->flushPublishedMessages(),
-            static function (Message $message): bool {
-                return strpos($message->getShortMessage(), 'Matched route') === 0;
+            static function (Message $message) use ($prefix): bool {
+                return strpos($message->getShortMessage(), $prefix) === 0;
             }
         ));
         $this->assertCount(1, $messages);

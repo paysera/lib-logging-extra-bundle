@@ -11,16 +11,10 @@ use Symfony\Component\HttpKernel\Bundle\Bundle;
 
 class PayseraLoggingExtraBundle extends Bundle
 {
-    private const AFTER_MONOLOG_PROCESSORS_PRIORITY = -10;
-
     public function build(ContainerBuilder $container): void
     {
         parent::build($container);
 
-        $container->addCompilerPass(
-            new MatchedRouteRecordProcessorFirstPass(),
-            PassConfig::TYPE_BEFORE_OPTIMIZATION,
-            self::AFTER_MONOLOG_PROCESSORS_PRIORITY
-        );
+        $container->addCompilerPass(new MatchedRouteRecordProcessorFirstPass(), PassConfig::TYPE_BEFORE_REMOVING);
     }
 }
