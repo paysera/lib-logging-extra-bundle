@@ -13,15 +13,31 @@ class FunctionalMatchedRouteRecordTest extends FunctionalTestCase
 {
     public function testMatchedRouteRecordKeepsNamesOnly(): void
     {
-        $this->assertMatchedRouteRecordKeepsNamesOnly($this->setUpContainer('basic.yml'));
+        $message = $this->fetchMatchedRouteMessage($this->setUpContainer('basic.yml'));
+
+        $this->assertNamesOnly($message);
     }
 
-    public function testMatchedRouteRecordIsRedactedBeforeApplicationProcessors(): void
+    /**
+     * @dataProvider provideApplicationProcessorCases
+     */
+    public function testMatchedRouteRecordIsRedactedBeforeApplicationProcessors(string $testCase): void
     {
-        $this->assertMatchedRouteRecordKeepsNamesOnly($this->setUpContainer('route_parameters_masked.yml'));
+        $message = $this->fetchMatchedRouteMessage($this->setUpContainer($testCase));
+
+        $this->assertNamesOnly($message);
+        $this->assertStringContainsString('***', json_encode($message->toArray()));
     }
 
-    private function assertMatchedRouteRecordKeepsNamesOnly(ContainerInterface $container): void
+    public function provideApplicationProcessorCases(): array
+    {
+        return [
+            'processor for every channel' => ['route_parameters_masked.yml'],
+            'processor for the request channel' => ['route_parameters_masked_channel.yml'],
+        ];
+    }
+
+    private function fetchMatchedRouteMessage(ContainerInterface $container): Message
     {
         $this->handleRequest(Request::create('/avatar/routeuser12345.jpg?sample1234'));
 
@@ -33,11 +49,15 @@ class FunctionalMatchedRouteRecordTest extends FunctionalTestCase
                 return strpos($message->getShortMessage(), 'Matched route') === 0;
             }
         ));
-
         $this->assertCount(1, $messages);
-        $requestUri = $messages[0]->getAdditional('ctxt_request_uri');
-        $this->assertSame('http://localhost/avatar/{userId}.jpg?[redacted]', $requestUri);
-        $this->assertStringNotContainsString('routeuser12345', json_encode($messages[0]->toArray()));
-        $this->assertStringNotContainsString('sample1234', json_encode($messages[0]->toArray()));
+
+        return $messages[0];
+    }
+
+    private function assertNamesOnly(Message $message): void
+    {
+        $this->assertSame('http://localhost/avatar/{userId}.jpg?[redacted]', $message->getAdditional('ctxt_request_uri'));
+        $this->assertStringNotContainsString('routeuser12345', json_encode($message->toArray()));
+        $this->assertStringNotContainsString('sample1234', json_encode($message->toArray()));
     }
 }
