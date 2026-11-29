@@ -6,14 +6,23 @@ namespace Paysera\LoggingExtraBundle\Tests\Functional;
 
 use Gelf\Message;
 use Paysera\LoggingExtraBundle\Tests\Functional\Fixtures\Handler\TestGraylogHandler;
+use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
 
 class FunctionalMatchedRouteRecordTest extends FunctionalTestCase
 {
     public function testMatchedRouteRecordKeepsNamesOnly(): void
     {
-        $container = $this->setUpContainer('basic.yml');
+        $this->assertMatchedRouteRecordKeepsNamesOnly($this->setUpContainer('basic.yml'));
+    }
 
+    public function testMatchedRouteRecordIsRedactedBeforeApplicationProcessors(): void
+    {
+        $this->assertMatchedRouteRecordKeepsNamesOnly($this->setUpContainer('route_parameters_masked.yml'));
+    }
+
+    private function assertMatchedRouteRecordKeepsNamesOnly(ContainerInterface $container): void
+    {
         $this->handleRequest(Request::create('/avatar/routeuser12345.jpg?sample1234'));
 
         /** @var TestGraylogHandler $graylogHandler */
