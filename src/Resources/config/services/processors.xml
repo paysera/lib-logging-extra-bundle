@@ -29,7 +29,7 @@
 
         <service id="paysera_logging_extra.processor.matched_route_record"
                  class="Paysera\LoggingExtraBundle\Service\Processor\MatchedRouteRecordProcessor">
-            <tag name="monolog.processor"/>
+            <tag name="monolog.processor" priority="255"/>
 
             <argument type="service">
                 <service class="Paysera\LoggingExtraBundle\Service\MatchedRouteContextRedactor"/>
