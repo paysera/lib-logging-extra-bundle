@@ -27,6 +27,15 @@
             </argument>
         </service>
 
+        <service id="paysera_logging_extra.processor.matched_route_record"
+                 class="Paysera\LoggingExtraBundle\Service\Processor\MatchedRouteRecordProcessor">
+            <tag name="monolog.processor"/>
+
+            <argument type="service">
+                <service class="Paysera\LoggingExtraBundle\Service\MatchedRouteContextRedactor"/>
+            </argument>
+        </service>
+
         <service id="paysera_logging_extra.processor.sentry_context"
                  class="Paysera\LoggingExtraBundle\Service\Processor\SentryContextProcessor">
             <tag name="monolog.processor" handler="sentry"/>

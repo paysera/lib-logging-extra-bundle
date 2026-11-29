@@ -99,6 +99,29 @@ paysera_logging_extra:
   application_name: app-something   # customise this to know which project message was sent from
 ```
 
+### Route records keep names, not values
+
+Symfony's router logs `Matched route "{route}".` with the request URI and the route parameters in its context.
+`MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) rewrites both keys
+in every record whose context holds a string `request_uri`. There is nothing to configure.
+
+- `request_uri`: the scheme, host and port stay. A user name and password before the host are removed.
+  - Path: every occurrence of a route parameter value becomes `{<key>}`. It may be a whole segment, a run of
+    segments or a part of a segment, so `/avatar/12345.jpg` of the route `/avatar/{userId}.jpg` becomes
+    `/avatar/{userId}.jpg`. Only string and number values of 4 or more characters count, after a `/` at
+    either end is trimmed, and only of keys that do not start with `_`. Segments are compared after
+    `rawurldecode()`, as the router decodes them; the rest of a segment that held a value is written encoded by
+    `rawurlencode()`. Matches that overlap become one `{<key>}`, named by the longest value among them. A value
+    that also matches other text of the path replaces that text too.
+  - Query: after the first `?` every parameter name stays and every value becomes `[redacted]`. An item
+    without a value, written with or without `=`, stays only when its name is 1 to 40 letters, `_`, `.` or `-`;
+    any other item becomes `[redacted]`. An item whose value is only `=` signs becomes `[redacted]` as a whole.
+- `route_parameters`: the keys stay and every value becomes `[redacted]`, in nested arrays too. A `null` stays.
+  Top-level keys that start with `_` (`_route`, `_controller`, `_locale`, `_format`) keep their values.
+  A `route_parameters` that is not an array becomes `[redacted]`.
+
+Other context keys, the message and `extra` stay as they are.
+
 ## Usage
 
 Log with INFO level and above to get messages in Graylog.
