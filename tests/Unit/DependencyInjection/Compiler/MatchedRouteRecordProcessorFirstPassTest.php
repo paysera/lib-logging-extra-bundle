@@ -88,6 +88,31 @@ class MatchedRouteRecordProcessorFirstPassTest extends TestCase
         );
     }
 
+    public function testFollowsTheDecoratorOfTheProcessor(): void
+    {
+        $container = new ContainerBuilder();
+        $prototype = $container->setDefinition('monolog.logger_prototype', new Definition(\stdClass::class));
+        $prototype->setAbstract(true);
+        $prototype->addMethodCall('pushProcessor', [new Reference(self::PROCESSOR_ID)]);
+        $container->setDefinition(self::PROCESSOR_ID, new Definition(\stdClass::class))->setPublic(true);
+        $container->setDefinition('channel', new Definition(\stdClass::class))->setPublic(true);
+        $container->setDefinition('processor_decorator', new Definition(\stdClass::class))
+            ->setPublic(true)
+            ->setDecoratedService(self::PROCESSOR_ID);
+        $requestLogger = new ChildDefinition('monolog.logger_prototype');
+        $requestLogger->setPublic(true);
+        $requestLogger->addMethodCall('pushProcessor', [new Reference('channel')]);
+        $container->setDefinition('monolog.logger.request', $requestLogger);
+        (new PayseraLoggingExtraBundle())->build($container);
+
+        $container->compile();
+
+        $this->assertSame(
+            ['channel', 'processor_decorator'],
+            $this->pushedProcessors($container->getDefinition('monolog.logger.request'))
+        );
+    }
+
     /**
      * @return string[]
      */
