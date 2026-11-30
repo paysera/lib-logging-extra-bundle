@@ -259,6 +259,31 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['code' => 'ababab'],
             'https://bank.example.test/codes/{code}',
         ];
+        yield 'A repeat that starts inside a partial match is found' => [
+            'https://bank.example.test/x/aabaaaba',
+            ['v' => 'aaba'],
+            'https://bank.example.test/x/{v}{v}',
+        ];
+        yield 'A repeat found through a shorter border of the value is replaced' => [
+            'https://bank.example.test/x/aabaaabaaa',
+            ['v' => 'aabaaa'],
+            'https://bank.example.test/x/{v}',
+        ];
+        yield 'A border that needs a second fallback is computed' => [
+            'https://bank.example.test/x/bbbabba',
+            ['v' => 'bbba'],
+            'https://bank.example.test/x/{v}bba',
+        ];
+        yield 'A scan that needs a second fallback finds no false repeat' => [
+            'https://bank.example.test/x/bbbbabb',
+            ['v' => 'bbbb'],
+            'https://bank.example.test/x/{v}abb',
+        ];
+        yield 'Overlapping values of equal length become the key given first' => [
+            'https://bank.example.test/f/abcdefghij',
+            ['z' => 'zzzzzz', 'a' => 'abcdefg', 'b' => 'defghij'],
+            'https://bank.example.test/f/{a}',
+        ];
         yield 'A value inside another value is covered by the longer one' => [
             'https://bank.example.test/x/' . self::HASH,
             ['hash' => self::HASH, 'part' => substr(self::HASH, 4, 6)],
@@ -294,6 +319,29 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['order' => self::HASH],
             'https://bank.example.test/orders/{order}?again=[redacted]',
         ];
+    }
+
+    public function testFindsRepeatingValuesInTimeLinearInThePathLength(): void
+    {
+        $shortValue = str_repeat('a', 96000);
+        $longValue = str_repeat('a', 288000);
+
+        $startedAt = $this->readProcessorSeconds();
+        $context = $this->processContext([
+            'request_uri' => 'https://bank.example.test/users/' . $shortValue . '/documents/' . $longValue,
+            'route_parameters' => ['a' => $shortValue, 'b' => $longValue],
+        ]);
+        $elapsedSeconds = $this->readProcessorSeconds() - $startedAt;
+
+        $this->assertSame('https://bank.example.test/users/{a}/documents/{b}', $context['request_uri']);
+        $this->assertLessThan(1.5, $elapsedSeconds);
+    }
+
+    private function readProcessorSeconds(): float
+    {
+        $usage = getrusage();
+
+        return $usage['ru_utime.tv_sec'] + $usage['ru_utime.tv_usec'] / 1000000;
     }
 
     public function testRedactsRouteParameterValuesKeepingReservedOnes(): void
