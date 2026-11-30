@@ -23,6 +23,7 @@ final class MatchedRouteContextRedactor
     private const RANGE_END = 1;
     private const RANGE_KEY = 2;
     private const RANGE_PRIORITY = 3;
+    private const SEARCH_PREFIX_LENGTH = 8;
 
     public function redact(array $context): ?array
     {
@@ -156,10 +157,8 @@ final class MatchedRouteContextRedactor
         $ranges = [];
         $priority = 0;
         foreach ($values as $key => $value) {
-            $position = strpos($decodedPath, $value);
-            while ($position !== false) {
-                $ranges[] = [$position, $position + strlen($value), (string) $key, $priority];
-                $position = strpos($decodedPath, $value, $position + 1);
+            foreach ($this->findValueRanges($decodedPath, $value) as $start => $end) {
+                $ranges[] = [$start, $end, (string) $key, $priority];
             }
             ++$priority;
         }
@@ -170,6 +169,82 @@ final class MatchedRouteContextRedactor
         });
 
         return $this->mergeOverlappingRanges($ranges);
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function findValueRanges(string $decodedPath, string $value): array
+    {
+        $ranges = [];
+        $start = null;
+        $end = 0;
+        foreach ($this->findValueEnds($decodedPath, $value) as $valueEnd) {
+            $position = $valueEnd - strlen($value);
+            if ($start !== null && $position >= $end) {
+                $ranges[$start] = $end;
+                $start = null;
+            }
+            $start = $start ?? $position;
+            $end = $valueEnd;
+        }
+        if ($start !== null) {
+            $ranges[$start] = $end;
+        }
+
+        return $ranges;
+    }
+
+    /**
+     * @return int[]
+     */
+    private function findValueEnds(string $text, string $value): array
+    {
+        $firstPosition = strpos($text, substr($value, 0, self::SEARCH_PREFIX_LENGTH));
+        if ($firstPosition === false) {
+            return [];
+        }
+
+        $borders = $this->computeBorders($value);
+        $valueLength = strlen($value);
+        $textLength = strlen($text);
+        $ends = [];
+        $matched = 0;
+        for ($index = $firstPosition; $index < $textLength; ++$index) {
+            while ($matched > 0 && $text[$index] !== $value[$matched]) {
+                $matched = $borders[$matched - 1];
+            }
+            if ($text[$index] === $value[$matched]) {
+                ++$matched;
+            }
+            if ($matched === $valueLength) {
+                $ends[] = $index + 1;
+                $matched = $borders[$valueLength - 1];
+            }
+        }
+
+        return $ends;
+    }
+
+    /**
+     * @return int[]
+     */
+    private function computeBorders(string $value): array
+    {
+        $borders = [0];
+        $border = 0;
+        $valueLength = strlen($value);
+        for ($index = 1; $index < $valueLength; ++$index) {
+            while ($border > 0 && $value[$index] !== $value[$border]) {
+                $border = $borders[$border - 1];
+            }
+            if ($value[$index] === $value[$border]) {
+                ++$border;
+            }
+            $borders[] = $border;
+        }
+
+        return $borders;
     }
 
     /**
@@ -234,8 +309,11 @@ final class MatchedRouteContextRedactor
             }
         }
 
-        uasort($values, static function (string $first, string $second): int {
-            return strlen($second) <=> strlen($first);
+        $order = array_flip(array_keys($values));
+        uksort($values, static function ($first, $second) use ($values, $order): int {
+            $byLength = strlen($values[$second]) <=> strlen($values[$first]);
+
+            return $byLength !== 0 ? $byLength : $order[$first] <=> $order[$second];
         });
 
         return $values;
