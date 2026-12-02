@@ -167,7 +167,9 @@ final class MatchedRouteContextRedactor
     {
         return preg_replace_callback(
             $keptBytes,
-            static fn (array $byte): string => sprintf(self::ENCODED_BYTE_FORMAT, ord($byte[0])),
+            static function (array $byte): string {
+                return sprintf(self::ENCODED_BYTE_FORMAT, ord($byte[0]));
+            },
             $text
         );
     }
