@@ -1,0 +1,8 @@
+imports:
+    - { resource: basic.yml }
+
+services:
+    route_parameters_masking_processor:
+        class: Paysera\LoggingExtraBundle\Tests\Functional\Fixtures\Processor\RouteParametersMaskingProcessor
+        tags:
+            - { name: monolog.processor, channel: request }

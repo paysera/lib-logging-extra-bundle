@@ -1,3 +1,7 @@
 docs:
     path:      /index
     defaults:  { _controller: test_controller:index, path: '/' }
+
+avatar:
+    path:      /avatar/{userId}.jpg
+    defaults:  { _controller: test_controller:index }
