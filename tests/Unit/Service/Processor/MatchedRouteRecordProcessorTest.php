@@ -560,6 +560,22 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $this->assertSame(['hash' => self::HASH], $routeParameters);
     }
 
+    public function testReplacesAFloatValueUnderADecimalCommaLocale(): void
+    {
+        $previousLocale = setlocale(LC_NUMERIC, '0');
+        if (setlocale(LC_NUMERIC, 'lt_LT.UTF-8', 'lt_LT.utf8', 'de_DE.UTF-8', 'de_DE.utf8') === false) {
+            $this->markTestSkipped('No locale with a decimal comma is installed');
+        }
+
+        try {
+            $requestUri = $this->processMatchedRoute('/rates/12.75/apply', ['rate' => 12.75])['request_uri'];
+        } finally {
+            setlocale(LC_NUMERIC, $previousLocale);
+        }
+
+        $this->assertSame('/rates/{rate}/apply', $requestUri);
+    }
+
     /**
      * @dataProvider leavesRecordUntouchedDataProvider
      */

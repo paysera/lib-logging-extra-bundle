@@ -120,6 +120,7 @@ The tag keeps priority 255 as a fallback for setups where the pass does not appl
     So `/cards/123` becomes `/cards/{id}`, but `1` stays in `/v1/items/a1b`.
   - For the host `{tenant}.example.com`, `acme-corp.example.com` becomes `{tenant}.example.com`.
   - Only string and number values count, after a `/` at either end is trimmed. An empty value counts for nothing.
+    A float is written with a `.` under every locale.
     Values of keys that start with `_` do not count, so the value of a custom `{_token}` can stay in the path.
   - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
   - The rest of a segment or label that held a value is written again. A byte stays when it is a letter,

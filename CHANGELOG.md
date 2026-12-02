@@ -6,12 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 2.3.1
 ### Changed
+- 2.3.1 corrects the matched route rules of 2.3.0. Log output changes in both directions against 2.3.0:
+  - Only a context of the router's shape is rewritten. In 2.3.0 every record with a string `request_uri` was rewritten.
+    Any other record now keeps its raw `request_uri`, query values included.
+  - Route values in the host are replaced too, label by label at `.`. The port stays.
+  - Values of 1 to 3 characters are replaced where they equal a whole segment or a whole label. In 2.3.0 they stayed.
+  - The rest of a changed segment or label keeps the bytes `A-Za-z0-9-._~!$&'()*+,;=:@`, and in the host also `[` and `]`.
+    Any other byte becomes `%XX`. In 2.3.0 `rawurlencode()` also encoded `!$&'()*+,;=:@`.
+  - A float route value is matched with a `.` under every locale.
+    In 2.3.0 a locale with a decimal comma left the value in the path on PHP 7.
 - Matched route records: `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) follows these rules now. They replace the rules of 2.3.0.
   It acts only on a context of the shape of Symfony's `Matched route "{route}".` record.
   That context holds a string `request_uri`, a string `route` and an array `route_parameters`.
   Any other record stays as it is.
-  A compiler pass runs the processor before every other processor of each logger.
-  The tag keeps priority 255 as a fallback for setups where the pass does not apply.
+  Since 2.3.0, a compiler pass runs the processor before every other processor of each logger.
+  Since 2.3.0, the tag keeps priority 255 as a fallback for setups where the pass does not apply.
   - `request_uri`: the scheme and the port stay. A user name and password before the host are removed.
     - Host and path: a route parameter value becomes `{<key>}`. The path is split into segments at `/`.
       The host is split into labels at `.`.
