@@ -31,7 +31,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
      */
     public function testRedactsQueryValues(string $requestUri, string $expected): void
     {
-        $this->assertSame($expected, $this->processContext(['request_uri' => $requestUri])['request_uri']);
+        $this->assertSame($expected, $this->processMatchedRoute($requestUri, [])['request_uri']);
     }
 
     public function redactsQueryValuesDataProvider(): Generator
@@ -138,7 +138,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
     {
         $requestUri = Request::create('/test?sample1234')->getUri();
 
-        $redactedUri = $this->processContext(['request_uri' => $requestUri])['request_uri'];
+        $redactedUri = $this->processMatchedRoute($requestUri, [])['request_uri'];
 
         $this->assertSame('http://localhost/test?[redacted]', $redactedUri);
         $this->assertStringNotContainsString('sample1234', $redactedUri);
@@ -152,9 +152,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
         array $routeParameters,
         string $expected
     ): void {
-        $context = $this->processContext(['request_uri' => $requestUri, 'route_parameters' => $routeParameters]);
-
-        $this->assertSame($expected, $context['request_uri']);
+        $this->assertSame($expected, $this->processMatchedRoute($requestUri, $routeParameters)['request_uri']);
     }
 
     public function replacesRouteParameterValuesInPathDataProvider(): Generator
@@ -214,15 +212,60 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['code' => 'abcd'],
             'https://bank.example.test/codes/{code}',
         ];
-        yield 'A value shorter than four characters stays' => [
+        yield 'A value of three characters is replaced as a whole segment' => [
             'https://bank.example.test/codes/abc',
             ['code' => 'abc'],
-            'https://bank.example.test/codes/abc',
+            'https://bank.example.test/codes/{code}',
         ];
-        yield 'A value of three characters after the slash trim stays' => [
+        yield 'A value of three characters after the slash trim is replaced as a whole segment' => [
             'https://bank.example.test/codes/abc/',
             ['code' => '/abc/'],
-            'https://bank.example.test/codes/abc/',
+            'https://bank.example.test/codes/{code}/',
+        ];
+        yield 'A value of three digits is replaced as a whole segment' => [
+            'https://bank.example.test/cards/123',
+            ['id' => '123'],
+            'https://bank.example.test/cards/{id}',
+        ];
+        yield 'A value of four digits is replaced inside a segment' => [
+            'https://bank.example.test/cards/x1234y',
+            ['id' => '1234'],
+            'https://bank.example.test/cards/x{id}y',
+        ];
+        yield 'A value of one character inside a segment stays' => [
+            'https://bank.example.test/v1/items/a1b',
+            ['x' => '1'],
+            'https://bank.example.test/v1/items/a1b',
+        ];
+        yield 'A zero is replaced as a whole segment' => [
+            'https://bank.example.test/page/0',
+            ['page' => 0],
+            'https://bank.example.test/page/{page}',
+        ];
+        yield 'A short value is compared with the decoded segment' => [
+            'https://bank.example.test/tags/a%20b',
+            ['tag' => 'a b'],
+            'https://bank.example.test/tags/{tag}',
+        ];
+        yield 'Every whole segment equal to a short value is replaced' => [
+            'https://bank.example.test/42/copy/42/x42',
+            ['id' => '42'],
+            'https://bank.example.test/{id}/copy/{id}/x42',
+        ];
+        yield 'An empty value counts for nothing' => [
+            'https://bank.example.test/a//b/',
+            ['empty' => '', 'slash' => '/'],
+            'https://bank.example.test/a//b/',
+        ];
+        yield 'A short whole segment inside a longer value is covered by the longer one' => [
+            'https://bank.example.test/ab/cdef',
+            ['short' => 'ab', 'long' => 'ab/cdef'],
+            'https://bank.example.test/{long}',
+        ];
+        yield 'Equal short values become the key given first' => [
+            'https://bank.example.test/x/12',
+            ['first' => '12', 'second' => '12'],
+            'https://bank.example.test/x/{first}',
         ];
         yield 'A numeric value of four digits is replaced' => [
             'https://bank.example.test/users/2024/cards',
@@ -244,10 +287,45 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['file' => self::HASH],
             'https://bank.example.test/files/report%20{file}.pdf',
         ];
-        yield 'Text around a value is written encoded' => [
+        yield 'Text around a value is encoded only where a segment needs it' => [
             'https://bank.example.test/x/%FF%0A' . self::HASH . '%0D%3Fq%3Dx.jpg',
             ['hash' => self::HASH],
-            'https://bank.example.test/x/%FF%0A{hash}%0D%3Fq%3Dx.jpg',
+            'https://bank.example.test/x/%FF%0A{hash}%0D%3Fq=x.jpg',
+        ];
+        yield 'The rest of a segment keeps a comma' => [
+            'https://bank.example.test/users/12345,x',
+            ['id' => '12345'],
+            'https://bank.example.test/users/{id},x',
+        ];
+        yield 'The rest of a segment keeps unreserved and sub-delimiter characters' => [
+            "https://bank.example.test/users/12345-._~!$&'()*+,;=:@",
+            ['id' => '12345'],
+            "https://bank.example.test/users/{id}-._~!$&'()*+,;=:@",
+        ];
+        yield 'A space in the rest of a segment is encoded' => [
+            'https://bank.example.test/users/12345%20x',
+            ['id' => '12345'],
+            'https://bank.example.test/users/{id}%20x',
+        ];
+        yield 'An encoded slash in the rest of a segment stays encoded' => [
+            'https://bank.example.test/users/12345%2Fx',
+            ['id' => '12345'],
+            'https://bank.example.test/users/{id}%2Fx',
+        ];
+        yield 'A percent sign, question mark and hash in the rest of a segment are encoded' => [
+            'https://bank.example.test/users/12345%25%3F%23',
+            ['id' => '12345'],
+            'https://bank.example.test/users/{id}%25%3F%23',
+        ];
+        yield 'The rest of a segment is encoded in uppercase' => [
+            'https://bank.example.test/users/12345%c3%a9',
+            ['id' => '12345'],
+            'https://bank.example.test/users/{id}%C3%A9',
+        ];
+        yield 'A segment without a value keeps its raw form' => [
+            'https://bank.example.test/a,b%2c%7e/12345',
+            ['id' => '12345'],
+            'https://bank.example.test/a,b%2c%7e/{id}',
         ];
         yield 'Overlapping values are replaced as one run named by the longer value' => [
             'https://bank.example.test/abcdef1234ghij/end',
@@ -299,10 +377,50 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['_locale' => 'en', '_route' => 'payments'],
             'https://bank.example.test/en/payments/list',
         ];
-        yield 'The host stays when it equals a value' => [
+        yield 'A value equal to the host is replaced in the host and the path' => [
             'https://bank.example.test/bank.example.test',
             ['host' => 'bank.example.test'],
-            'https://bank.example.test/{host}',
+            'https://{host}/{host}',
+        ];
+        yield 'A host value is replaced' => [
+            'https://acme-corp.example.com/users/12345',
+            ['tenant' => 'acme-corp', 'id' => '12345'],
+            'https://{tenant}.example.com/users/{id}',
+        ];
+        yield 'A host value is replaced and the port stays' => [
+            'https://acme-corp.example.com:8443/users/12345?a=1',
+            ['tenant' => 'acme-corp', 'id' => '12345'],
+            'https://{tenant}.example.com:8443/users/{id}?a=[redacted]',
+        ];
+        yield 'A host without a value stays byte for byte' => [
+            'https://Shop-01.Ex%41mple.TEST:8443/users/12345',
+            ['id' => '12345'],
+            'https://Shop-01.Ex%41mple.TEST:8443/users/{id}',
+        ];
+        yield 'A short host value is replaced as a whole label' => [
+            'https://eu.example.test/x',
+            ['region' => 'eu'],
+            'https://{region}.example.test/x',
+        ];
+        yield 'A short value inside a host label stays' => [
+            'https://eu1.example.test/x',
+            ['n' => '1'],
+            'https://eu1.example.test/x',
+        ];
+        yield 'A port equal to a value stays' => [
+            'https://shop.example.test:8443/x',
+            ['port' => '8443'],
+            'https://shop.example.test:8443/x',
+        ];
+        yield 'A host value spanning labels is replaced as one run' => [
+            'https://acme.corp.example.com/x',
+            ['tenant' => 'acme.corp'],
+            'https://{tenant}.example.com/x',
+        ];
+        yield 'An IPv6 host and its port stay' => [
+            'https://[fd00::1]:8443/users/12345',
+            ['id' => '12345'],
+            'https://[fd00::1]:8443/users/{id}',
         ];
         yield 'Array and null values are not matched' => [
             'https://bank.example.test/items/' . self::HASH,
@@ -327,10 +445,10 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $longValue = str_repeat('a', 288000);
 
         $startedAt = $this->readProcessorSeconds();
-        $context = $this->processContext([
-            'request_uri' => 'https://bank.example.test/users/' . $shortValue . '/documents/' . $longValue,
-            'route_parameters' => ['a' => $shortValue, 'b' => $longValue],
-        ]);
+        $context = $this->processMatchedRoute(
+            'https://bank.example.test/users/' . $shortValue . '/documents/' . $longValue,
+            ['a' => $shortValue, 'b' => $longValue]
+        );
         $elapsedSeconds = $this->readProcessorSeconds() - $startedAt;
 
         $this->assertSame('https://bank.example.test/users/{a}/documents/{b}', $context['request_uri']);
@@ -346,19 +464,16 @@ class MatchedRouteRecordProcessorTest extends TestCase
 
     public function testRedactsRouteParameterValuesKeepingReservedOnes(): void
     {
-        $context = $this->processContext([
-            'request_uri' => 'https://bank.example.test/x',
-            'route_parameters' => [
-                '_route' => 'payment_view',
-                '_controller' => 'App\\Controller::view',
-                '_locale' => 'en',
-                'id' => '42',
-                'hash' => self::HASH,
-                'none' => null,
-                'filters' => ['status' => 'open', 'ids' => [7, 8], 'empty' => null],
-                'object' => new stdClass(),
-                7 => 'numeric-key',
-            ],
+        $context = $this->processMatchedRoute('https://bank.example.test/x', [
+            '_route' => 'payment_view',
+            '_controller' => 'App\\Controller::view',
+            '_locale' => 'en',
+            'id' => '42',
+            'hash' => self::HASH,
+            'none' => null,
+            'filters' => ['status' => 'open', 'ids' => [7, 8], 'empty' => null],
+            'object' => new stdClass(),
+            7 => 'numeric-key',
         ]);
 
         $this->assertSame([
@@ -379,7 +494,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $routeParameters = ['hash' => self::HASH];
         $routeParameters['self'] = &$routeParameters;
 
-        $context = $this->processContext(['request_uri' => '/x/' . self::HASH, 'route_parameters' => $routeParameters]);
+        $context = $this->processMatchedRoute('/x/' . self::HASH, $routeParameters);
 
         $this->assertSame('/x/{hash}', $context['request_uri']);
         $this->assertSame('[redacted]', $context['route_parameters']['hash']);
@@ -388,10 +503,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
 
     public function testRedactsReservedKeysOnlyAtTopLevel(): void
     {
-        $context = $this->processContext([
-            'request_uri' => 'https://bank.example.test/x',
-            'route_parameters' => ['nested' => ['_route' => 'kept-name']],
-        ]);
+        $context = $this->processMatchedRoute('https://bank.example.test/x', ['nested' => ['_route' => 'kept-name']]);
 
         $this->assertSame(['nested' => ['_route' => '[redacted]']], $context['route_parameters']);
     }
@@ -420,7 +532,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $hash = self::HASH;
         $routeParameters = ['hash' => &$hash];
 
-        $this->processContext(['request_uri' => '/x/' . self::HASH, 'route_parameters' => $routeParameters]);
+        $this->processMatchedRoute('/x/' . self::HASH, $routeParameters);
 
         $this->assertSame(self::HASH, $hash);
     }
@@ -429,7 +541,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
     {
         $requestUri = '/x/' . self::HASH . '?a=1';
         $routeParameters = ['hash' => self::HASH];
-        $context = ['request_uri' => &$requestUri, 'route_parameters' => &$routeParameters];
+        $context = ['request_uri' => &$requestUri, 'route' => 'some_route', 'route_parameters' => &$routeParameters];
 
         $redacted = $this->processContext($context);
 
@@ -450,29 +562,34 @@ class MatchedRouteRecordProcessorTest extends TestCase
 
     public function leavesRecordUntouchedDataProvider(): Generator
     {
-        yield 'Route parameters stay without a request URI' => [['route_parameters' => ['hash' => self::HASH]]];
+        yield 'Route parameters stay without a request URI' => [
+            ['route' => 'order', 'route_parameters' => ['hash' => self::HASH]],
+        ];
         yield 'Route parameters stay when the request URI is not a string' => [
-            ['request_uri' => null, 'route_parameters' => ['hash' => self::HASH]],
+            ['request_uri' => null, 'route' => 'order', 'route_parameters' => ['hash' => self::HASH]],
+        ];
+        yield 'A request URI without a route stays' => [
+            ['request_uri' => '/orders/' . self::HASH . '?a=1', 'route_parameters' => ['hash' => self::HASH]],
+        ];
+        yield 'A route that is not a string leaves the record as it is' => [
+            ['request_uri' => '/orders/' . self::HASH . '?a=1', 'route' => null, 'route_parameters' => ['hash' => self::HASH]],
+        ];
+        yield 'A route given as an array leaves the record as it is' => [
+            ['request_uri' => '/orders/' . self::HASH . '?a=1', 'route' => ['order'], 'route_parameters' => ['hash' => self::HASH]],
+        ];
+        yield 'A request URI without route parameters stays' => [
+            ['request_uri' => '/orders/' . self::HASH . '?a=1', 'route' => 'order'],
+        ];
+        yield 'Route parameters that are not an array leave the record as it is' => [
+            ['request_uri' => '/orders/' . self::HASH . '?a=1', 'route' => 'order', 'route_parameters' => self::HASH],
+        ];
+        yield 'Null route parameters leave the record as it is' => [
+            ['request_uri' => '/p?a=1', 'route' => 'order', 'route_parameters' => null],
+        ];
+        yield 'An application record with only a request URI stays' => [
+            ['request_uri' => 'https://x.com/search?q=hello&page=2'],
         ];
         yield 'A record without context stays' => [[]];
-    }
-
-    public function testRedactsRouteParametersThatAreNotAnArray(): void
-    {
-        $context = $this->processContext([
-            'request_uri' => '/orders/' . self::HASH . '?a=1',
-            'route_parameters' => self::HASH,
-        ]);
-
-        $this->assertSame('/orders/' . self::HASH . '?a=[redacted]', $context['request_uri']);
-        $this->assertSame('[redacted]', $context['route_parameters']);
-    }
-
-    public function testKeepsNullRouteParameters(): void
-    {
-        $context = $this->processContext(['request_uri' => '/p?a=1', 'route_parameters' => null]);
-
-        $this->assertSame(['request_uri' => '/p?a=[redacted]', 'route_parameters' => null], $context);
     }
 
     public function testKeepsMessageExtraAndOtherContextOfAnyRecord(): void
@@ -480,7 +597,7 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $record = ($this->processor)($this->buildLogRecord([
             'channel' => 'app',
             'message' => 'Any message',
-            'context' => ['request_uri' => '/p?a=1', 'other' => 'kept'],
+            'context' => ['request_uri' => '/p?a=1', 'route' => 'p', 'route_parameters' => [], 'other' => 'kept'],
             'extra' => ['existing' => 'kept'],
         ]));
 
@@ -488,9 +605,18 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $this->assertSame('app', $this->getRecordField($record, 'channel'));
         $this->assertSame(['existing' => 'kept'], $this->getRecordExtra($record));
         $this->assertSame(
-            ['request_uri' => '/p?a=[redacted]', 'other' => 'kept'],
+            ['request_uri' => '/p?a=[redacted]', 'route' => 'p', 'route_parameters' => [], 'other' => 'kept'],
             $this->getRecordField($record, 'context')
         );
+    }
+
+    private function processMatchedRoute(string $requestUri, array $routeParameters): array
+    {
+        return $this->processContext([
+            'request_uri' => $requestUri,
+            'route' => 'some_route',
+            'route_parameters' => $routeParameters,
+        ]);
     }
 
     private function processContext(array $context): array
