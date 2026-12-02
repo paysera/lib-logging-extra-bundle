@@ -121,7 +121,9 @@ long-running process (PHP-FPM, RoadRunner) so it cannot leak from one request in
 Symfony's router logs `Matched route "{route}".` with the request URI and the route parameters in its context.
 `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) rewrites both keys.
 It acts only on a context of the router's shape: a string `request_uri`, a string `route` and an array
-`route_parameters`. Any other record stays as it is. There is nothing to configure.
+`route_parameters`. Any other record stays as it is.
+The processor is always on, and no option switches it off.
+Dashboards and alerts that match values of `request_uri` or `route_parameters` in this record stop matching.
 A compiler pass runs the processor before every other processor of each logger.
 The tag keeps priority 255 as a fallback for setups where the pass does not apply.
 
@@ -135,7 +137,7 @@ The tag keeps priority 255 as a fallback for setups where the pass does not appl
     So `/cards/123` becomes `/cards/{id}`, but `1` stays in `/v1/items/a1b`.
   - For the host `{tenant}.example.com`, `acme-corp.example.com` becomes `{tenant}.example.com`.
   - Only string and number values count, after a `/` at either end is trimmed. An empty value counts for nothing.
-    Values of keys that start with `_` do not count.
+    Values of keys that start with `_` do not count, so a custom `{_token}` keeps its value in the path.
   - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
   - The rest of a segment or label that held a value is written again. A byte stays when it is a letter,
     a digit or one of `-._~!$&'()*+,;=:@`, and in the host also `[` or `]`. Any other byte becomes `%XX` in uppercase.
