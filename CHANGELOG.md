@@ -4,6 +4,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.7.1
+### Fixed
+- Matched route records: a float route value is matched with a `.` under every locale.
+  In 3.7.0 a locale with a decimal comma left the value in the path on PHP 7.4.
+- The 3.7.0 entry and the README say more exactly what stops matching: only a replaced value.
+  They also say that the value of a custom `{_token}` can stay in the path.
+
 ## 3.7.0
 ### Changed
 - Matched route records keep route and parameter names, not values.

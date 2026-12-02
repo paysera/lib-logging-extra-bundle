@@ -345,7 +345,7 @@ final class MatchedRouteContextRedactor
             if ($this->isReserved((string) $key) || !(is_string($value) || is_int($value) || is_float($value))) {
                 continue;
             }
-            $stringValue = trim((string) $value, self::SEGMENT_SEPARATOR);
+            $stringValue = trim($this->toText($value), self::SEGMENT_SEPARATOR);
             if ($stringValue !== '') {
                 $values[(string) $key] = $stringValue;
             }
@@ -359,6 +359,14 @@ final class MatchedRouteContextRedactor
         });
 
         return $values;
+    }
+
+    /**
+     * @param string|int|float $value
+     */
+    private function toText($value): string
+    {
+        return is_float($value) ? str_replace(localeconv()['decimal_point'], '.', (string) $value) : (string) $value;
     }
 
     private function redactQueryItem(string $item): string
