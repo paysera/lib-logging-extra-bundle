@@ -6,11 +6,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## 2.3.0
 ### Added
-- Matched route records keep route and parameter names, not values. The new `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`, tag `monolog.processor`) is on for every application and rewrites two context keys, such as those of Symfony's `Matched route "{route}".` record:
-  - `request_uri`: scheme, host and port stay; a user name and password before the host are removed. In the path, every occurrence of a route parameter value becomes `{<key>}`: a whole segment, a run of segments or a part of a segment, so `/avatar/12345.jpg` of `/avatar/{userId}.jpg` becomes `/avatar/{userId}.jpg`. Only string and number values of 4 or more characters count, after a `/` at either end is trimmed, and only of keys that do not start with `_`. Segments are compared after `rawurldecode()`, and the rest of a segment that held a value is written encoded by `rawurlencode()`. Matches that overlap become one `{<key>}`, named by the longest value among them. Among equally long values, the one given first in `route_parameters` names it, on every PHP version. Each value is found in one pass over the path, so the time grows with the path length. After the first `?` every parameter name stays and every value becomes `[redacted]`. An item without a value, with or without `=` (Symfony's `Request::getUri()` writes a bare `?abc123` as `?abc123=`), stays only when its name is 1 to 40 letters, `_`, `.` or `-`; any other becomes `[redacted]`. An item whose value is only `=` signs becomes `[redacted]` as a whole.
-  - `route_parameters`: the keys stay and every value becomes `[redacted]`, in nested arrays too. A `null` stays. Top-level keys that start with `_` keep their values; a `route_parameters` that is not an array becomes `[redacted]`. The path is compared with the original values before they are redacted.
+- Matched route records keep route and parameter names, not values.
+  The new `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) is on for every application.
+  It acts only on a context of the shape of Symfony's `Matched route "{route}".` record.
+  That context holds a string `request_uri`, a string `route` and an array `route_parameters`.
+  Any other record stays as it is.
+  A compiler pass runs the processor before every other processor of each logger.
+  The tag keeps priority 255 as a fallback for setups where the pass does not apply.
+  - `request_uri`: the scheme and the port stay. A user name and password before the host are removed.
+    - Host and path: a route parameter value becomes `{<key>}`. The path is split into segments at `/`.
+      The host is split into labels at `.`.
+    - A value of 4 or more characters is replaced wherever it occurs.
+      It may be a whole segment, a run of segments or a part of a segment.
+      So `/avatar/12345.jpg` of `/avatar/{userId}.jpg` becomes `/avatar/{userId}.jpg`.
+    - A value of 1 to 3 characters is replaced only where it equals a whole segment or a whole label.
+      So `/cards/123` becomes `/cards/{id}`, but `1` stays in `/v1/items/a1b`.
+    - For the host `{tenant}.example.com`, `acme-corp.example.com` becomes `{tenant}.example.com`.
+    - Only string and number values count, after a `/` at either end is trimmed. An empty value counts for nothing.
+      Values of keys that start with `_` do not count.
+    - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
+    - The rest of a segment or label that held a value is written again.
+      A byte stays when it is a letter, a digit or one of `-._~!$&'()*+,;=:@`.
+      Any other byte becomes `%XX` in uppercase. So `/users/12345,x` becomes `/users/{id},x`.
+    - Segments and labels without a value keep their original form.
+    - Matches that overlap become one `{<key>}`, named by the longest value among them.
+      Among equally long values, the one given first in `route_parameters` names it, on every PHP version.
+      A value that also matches other text of the host or path replaces that text too.
+    - Each value is found in one pass over the host and the path, so the time grows with their length.
+    - Query: after the first `?` every parameter name stays and every value becomes `[redacted]`.
+      An item without a value may be written with or without `=`.
+      It stays only when its name is 1 to 40 letters, `_`, `.` or `-`. Any other such item becomes `[redacted]`.
+      An item whose value is only `=` signs becomes `[redacted]` as a whole.
+  - `route_parameters`: the keys stay and every value becomes `[redacted]`, in nested arrays too. A `null` stays.
+    Top-level keys that start with `_` keep their values.
 
-  It acts on every record whose context holds a string `request_uri`, whatever its message or channel. Other context keys, the message and `extra` stay as they are.
+  Other context keys, the message and `extra` stay as they are.
 
 ## 2.2.1
 ### Fixed

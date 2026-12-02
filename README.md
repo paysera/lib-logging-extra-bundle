@@ -102,23 +102,36 @@ paysera_logging_extra:
 ### Route records keep names, not values
 
 Symfony's router logs `Matched route "{route}".` with the request URI and the route parameters in its context.
-`MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) rewrites both keys
-in every record whose context holds a string `request_uri`. There is nothing to configure.
+`MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) rewrites both keys.
+It acts only on a context of the router's shape: a string `request_uri`, a string `route` and an array
+`route_parameters`. Any other record stays as it is. There is nothing to configure.
+A compiler pass runs the processor before every other processor of each logger.
+The tag keeps priority 255 as a fallback for setups where the pass does not apply.
 
-- `request_uri`: the scheme, host and port stay. A user name and password before the host are removed.
-  - Path: every occurrence of a route parameter value becomes `{<key>}`. It may be a whole segment, a run of
-    segments or a part of a segment, so `/avatar/12345.jpg` of the route `/avatar/{userId}.jpg` becomes
-    `/avatar/{userId}.jpg`. Only string and number values of 4 or more characters count, after a `/` at
-    either end is trimmed, and only of keys that do not start with `_`. Segments are compared after
-    `rawurldecode()`, as the router decodes them; the rest of a segment that held a value is written encoded by
-    `rawurlencode()`. Matches that overlap become one `{<key>}`, named by the longest value among them. A value
-    that also matches other text of the path replaces that text too.
-  - Query: after the first `?` every parameter name stays and every value becomes `[redacted]`. An item
-    without a value, written with or without `=`, stays only when its name is 1 to 40 letters, `_`, `.` or `-`;
-    any other item becomes `[redacted]`. An item whose value is only `=` signs becomes `[redacted]` as a whole.
+- `request_uri`: the scheme and the port stay. A user name and password before the host are removed.
+  - Host and path: a route parameter value becomes `{<key>}`. The path is split into segments at `/`.
+    The host is split into labels at `.`.
+  - A value of 4 or more characters is replaced wherever it occurs. It may be a whole segment, a run of
+    segments or a part of a segment. So `/avatar/12345.jpg` of the route `/avatar/{userId}.jpg` becomes
+    `/avatar/{userId}.jpg`.
+  - A value of 1 to 3 characters is replaced only where it equals a whole segment or a whole label.
+    So `/cards/123` becomes `/cards/{id}`, but `1` stays in `/v1/items/a1b`.
+  - For the host `{tenant}.example.com`, `acme-corp.example.com` becomes `{tenant}.example.com`.
+  - Only string and number values count, after a `/` at either end is trimmed. An empty value counts for nothing.
+    Values of keys that start with `_` do not count.
+  - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
+  - The rest of a segment or label that held a value is written again. A byte stays when it is a letter,
+    a digit or one of `-._~!$&'()*+,;=:@`. Any other byte becomes `%XX` in uppercase.
+    So `/users/12345,x` becomes `/users/{id},x`, and a space becomes `%20`.
+  - Segments and labels without a value keep their original form.
+  - Matches that overlap become one `{<key>}`, named by the longest value among them.
+    A value that also matches other text of the host or path replaces that text too.
+  - Query: after the first `?` every parameter name stays and every value becomes `[redacted]`.
+    An item without a value may be written with or without `=`. It stays only when its name is 1 to 40
+    letters, `_`, `.` or `-`. Any other such item becomes `[redacted]`.
+    An item whose value is only `=` signs becomes `[redacted]` as a whole.
 - `route_parameters`: the keys stay and every value becomes `[redacted]`, in nested arrays too. A `null` stays.
   Top-level keys that start with `_` (`_route`, `_controller`, `_locale`, `_format`) keep their values.
-  A `route_parameters` that is not an array becomes `[redacted]`.
 
 Other context keys, the message and `extra` stay as they are.
 
