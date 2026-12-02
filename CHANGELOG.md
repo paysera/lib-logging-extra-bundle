@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       Values of keys that start with `_` do not count.
     - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
     - The rest of a segment or label that held a value is written again.
-      A byte stays when it is a letter, a digit or one of `-._~!$&'()*+,;=:@`.
+      A byte stays when it is a letter, a digit or one of `-._~!$&'()*+,;=:@[]`.
       Any other byte becomes `%XX` in uppercase. So `/users/12345,x` becomes `/users/{id},x`.
     - Segments and labels without a value keep their original form.
     - Matches that overlap become one `{<key>}`, named by the longest value among them.

@@ -422,6 +422,11 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['id' => '12345'],
             'https://[fd00::1]:8443/users/{id}',
         ];
+        yield 'A host value inside an IPv6 host keeps its brackets' => [
+            'https://[fd00::abcd]:8443/x',
+            ['zone' => 'fd00::abcd'],
+            'https://[{zone}]:8443/x',
+        ];
         yield 'Array and null values are not matched' => [
             'https://bank.example.test/items/' . self::HASH,
             ['list' => [self::HASH], 'none' => null],
