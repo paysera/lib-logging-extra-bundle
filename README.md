@@ -138,7 +138,7 @@ The tag keeps priority 255 as a fallback for setups where the pass does not appl
     Values of keys that start with `_` do not count.
   - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
   - The rest of a segment or label that held a value is written again. A byte stays when it is a letter,
-    a digit or one of `-._~!$&'()*+,;=:@[]`. Any other byte becomes `%XX` in uppercase.
+    a digit or one of `-._~!$&'()*+,;=:@`, and in the host also `[` or `]`. Any other byte becomes `%XX` in uppercase.
     So `/users/12345,x` becomes `/users/{id},x`, and a space becomes `%20`.
   - Segments and labels without a value keep their original form.
   - Matches that overlap become one `{<key>}`, named by the longest value among them.
