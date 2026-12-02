@@ -422,6 +422,11 @@ class MatchedRouteRecordProcessorTest extends TestCase
             ['id' => '12345'],
             'https://[fd00::1]:8443/users/{id}',
         ];
+        yield 'Brackets in the rest of a path segment stay encoded' => [
+            'https://bank.example.test/users/12345%5Bx%5D',
+            ['id' => '12345'],
+            'https://bank.example.test/users/{id}%5Bx%5D',
+        ];
         yield 'A host value inside an IPv6 host keeps its brackets' => [
             'https://[fd00::abcd]:8443/x',
             ['zone' => 'fd00::abcd'],

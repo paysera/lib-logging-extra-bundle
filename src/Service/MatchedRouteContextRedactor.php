@@ -19,7 +19,8 @@ final class MatchedRouteContextRedactor
     private const PLAIN_BARE_ITEM = '~\A[A-Za-z_.\-]{1,40}\z~';
     private const ORIGIN_PATTERN = '~\A(?<scheme>[a-z][a-z0-9+.\-]*://|//(?=[^/]*@))(?:[^/]*@)?(?<host>[^/]*?)(?<port>:[0-9]*+)?(?<path>(?:/.*)?)\z~is';
     private const MINIMUM_ANYWHERE_VALUE_LENGTH = 4;
-    private const ENCODED_BYTE_PATTERN = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@\[\]]#';
+    private const PATH_KEPT_BYTES = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@]#';
+    private const HOST_KEPT_BYTES = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@\[\]]#';
     private const ENCODED_BYTE_FORMAT = '%%%02X';
     private const PLACEHOLDER_FORMAT = '{%s}';
     private const MAXIMUM_VALUE_DEPTH = 32;
@@ -72,19 +73,19 @@ final class MatchedRouteContextRedactor
     private function redactLocation(string $location, array $values): string
     {
         if (preg_match(self::ORIGIN_PATTERN, $location, $match) !== 1) {
-            return $this->replaceSegmentValues($location, self::SEGMENT_SEPARATOR, $values);
+            return $this->replaceSegmentValues($location, self::SEGMENT_SEPARATOR, self::PATH_KEPT_BYTES, $values);
         }
 
         return $match['scheme']
-            . $this->replaceSegmentValues($match['host'], self::LABEL_SEPARATOR, $values)
+            . $this->replaceSegmentValues($match['host'], self::LABEL_SEPARATOR, self::HOST_KEPT_BYTES, $values)
             . $match['port']
-            . $this->replaceSegmentValues($match['path'], self::SEGMENT_SEPARATOR, $values);
+            . $this->replaceSegmentValues($match['path'], self::SEGMENT_SEPARATOR, self::PATH_KEPT_BYTES, $values);
     }
 
     /**
      * @param array<string, string> $values
      */
-    private function replaceSegmentValues(string $text, string $separator, array $values): string
+    private function replaceSegmentValues(string $text, string $separator, string $keptBytes, array $values): string
     {
         $segments = explode($separator, $text);
         $decodedSegments = array_map('rawurldecode', $segments);
@@ -102,7 +103,7 @@ final class MatchedRouteContextRedactor
                 $replaced[] = $segments[$nextSegment];
             }
             $runEnd = $segmentStarts[$last + 1] - strlen($separator);
-            $replaced[] = $this->writeRun($decodedText, $segmentStarts[$first], $runEnd, $runRanges);
+            $replaced[] = $this->writeRun($decodedText, $segmentStarts[$first], $runEnd, $runRanges, $keptBytes);
             $nextSegment = $last + 1;
         }
 
@@ -149,22 +150,23 @@ final class MatchedRouteContextRedactor
     /**
      * @param array<int, array{int, int, string}> $ranges
      */
-    private function writeRun(string $decodedText, int $runStart, int $runEnd, array $ranges): string
+    private function writeRun(string $decodedText, int $runStart, int $runEnd, array $ranges, string $keptBytes): string
     {
         $text = '';
         $cursor = $runStart;
         foreach ($ranges as [$start, $end, $key]) {
-            $text .= $this->encodeRest(substr($decodedText, $cursor, $start - $cursor)) . sprintf(self::PLACEHOLDER_FORMAT, $key);
+            $text .= $this->encodeRest(substr($decodedText, $cursor, $start - $cursor), $keptBytes)
+                . sprintf(self::PLACEHOLDER_FORMAT, $key);
             $cursor = $end;
         }
 
-        return $text . $this->encodeRest(substr($decodedText, $cursor, $runEnd - $cursor));
+        return $text . $this->encodeRest(substr($decodedText, $cursor, $runEnd - $cursor), $keptBytes);
     }
 
-    private function encodeRest(string $text): string
+    private function encodeRest(string $text, string $keptBytes): string
     {
         return preg_replace_callback(
-            self::ENCODED_BYTE_PATTERN,
+            $keptBytes,
             static fn (array $byte): string => sprintf(self::ENCODED_BYTE_FORMAT, ord($byte[0])),
             $text
         );
