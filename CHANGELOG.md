@@ -4,10 +4,9 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## 2.3.0
-### Added
-- Matched route records keep route and parameter names, not values.
-  The new `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) is on for every application.
+## 2.3.1
+### Changed
+- Matched route records: `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`) follows these rules now. They replace the rules of 2.3.0.
   It acts only on a context of the shape of Symfony's `Matched route "{route}".` record.
   That context holds a string `request_uri`, a string `route` and an array `route_parameters`.
   Any other record stays as it is.
@@ -23,7 +22,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
       So `/cards/123` becomes `/cards/{id}`, but `1` stays in `/v1/items/a1b`.
     - For the host `{tenant}.example.com`, `acme-corp.example.com` becomes `{tenant}.example.com`.
     - Only string and number values count, after a `/` at either end is trimmed. An empty value counts for nothing.
-      Values of keys that start with `_` do not count.
+      Values of keys that start with `_` do not count, so the value of a custom `{_token}` can stay in the path.
     - Segments and labels are compared after `rawurldecode()`, as the router decodes them.
     - The rest of a segment or label that held a value is written again.
       A byte stays when it is a letter, a digit or one of `-._~!$&'()*+,;=:@`, and in the host also `[` or `]`.
@@ -41,6 +40,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     Top-level keys that start with `_` keep their values.
 
   Other context keys, the message and `extra` stay as they are.
+  The processor is always on, and no option switches it off.
+  Dashboards and alerts that match a replaced value of `request_uri` or `route_parameters` in this record stop matching.
+
+## 2.3.0
+### Added
+- Matched route records keep route and parameter names, not values. The new `MatchedRouteRecordProcessor` (`paysera_logging_extra.processor.matched_route_record`, tag `monolog.processor`) is on for every application and rewrites two context keys, such as those of Symfony's `Matched route "{route}".` record:
+  - `request_uri`: scheme, host and port stay; a user name and password before the host are removed. In the path, every occurrence of a route parameter value becomes `{<key>}`: a whole segment, a run of segments or a part of a segment, so `/avatar/12345.jpg` of `/avatar/{userId}.jpg` becomes `/avatar/{userId}.jpg`. Only string and number values of 4 or more characters count, after a `/` at either end is trimmed, and only of keys that do not start with `_`. Segments are compared after `rawurldecode()`, and the rest of a segment that held a value is written encoded by `rawurlencode()`. Matches that overlap become one `{<key>}`, named by the longest value among them. Among equally long values, the one given first in `route_parameters` names it, on every PHP version. Each value is found in one pass over the path, so the time grows with the path length. After the first `?` every parameter name stays and every value becomes `[redacted]`. An item without a value, with or without `=` (Symfony's `Request::getUri()` writes a bare `?abc123` as `?abc123=`), stays only when its name is 1 to 40 letters, `_`, `.` or `-`; any other becomes `[redacted]`. An item whose value is only `=` signs becomes `[redacted]` as a whole.
+  - `route_parameters`: the keys stay and every value becomes `[redacted]`, in nested arrays too. A `null` stays. Top-level keys that start with `_` keep their values; a `route_parameters` that is not an array becomes `[redacted]`. The path is compared with the original values before they are redacted.
+
+  It acts on every record whose context holds a string `request_uri`, whatever its message or channel. Other context keys, the message and `extra` stay as they are.
 
 ## 2.2.1
 ### Fixed
