@@ -19,7 +19,7 @@ final class MatchedRouteContextRedactor
     private const PLAIN_BARE_ITEM = '~\A[A-Za-z_.\-]{1,40}\z~';
     private const ORIGIN_PATTERN = '~\A(?<scheme>[a-z][a-z0-9+.\-]*://|//(?=[^/]*@))(?:[^/]*@)?(?<host>[^/]*?)(?<port>:[0-9]*+)?(?<path>(?:/.*)?)\z~is';
     private const MINIMUM_ANYWHERE_VALUE_LENGTH = 4;
-    private const ENCODED_BYTE_PATTERN = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@]#';
+    private const ENCODED_BYTE_PATTERN = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@\[\]]#';
     private const ENCODED_BYTE_FORMAT = '%%%02X';
     private const PLACEHOLDER_FORMAT = '{%s}';
     private const MAXIMUM_VALUE_DEPTH = 32;
