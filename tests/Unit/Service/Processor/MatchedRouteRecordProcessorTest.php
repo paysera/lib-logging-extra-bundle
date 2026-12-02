@@ -560,11 +560,14 @@ class MatchedRouteRecordProcessorTest extends TestCase
         $this->assertSame(['hash' => self::HASH], $routeParameters);
     }
 
-    public function testReplacesAFloatValueUnderADecimalCommaLocale(): void
+    /**
+     * @dataProvider decimalSeparatorLocalesDataProvider
+     */
+    public function testReplacesAFloatValueUnderALocaleWithAnotherDecimalSeparator(array $locales): void
     {
         $previousLocale = setlocale(LC_NUMERIC, '0');
-        if (setlocale(LC_NUMERIC, 'lt_LT.UTF-8', 'lt_LT.utf8', 'de_DE.UTF-8', 'de_DE.utf8') === false) {
-            $this->markTestSkipped('No locale with a decimal comma is installed');
+        if (setlocale(LC_NUMERIC, $locales) === false) {
+            $this->markTestSkipped('None of these locales is installed: ' . implode(', ', $locales));
         }
 
         try {
@@ -574,6 +577,12 @@ class MatchedRouteRecordProcessorTest extends TestCase
         }
 
         $this->assertSame('/rates/{rate}/apply', $requestUri);
+    }
+
+    public function decimalSeparatorLocalesDataProvider(): Generator
+    {
+        yield 'A decimal comma' => [['lt_LT.UTF-8', 'lt_LT.utf8', 'de_DE.UTF-8', 'de_DE.utf8']];
+        yield 'A decimal separator of two bytes' => [['ps_AF.UTF-8', 'ps_AF.utf8']];
     }
 
     /**

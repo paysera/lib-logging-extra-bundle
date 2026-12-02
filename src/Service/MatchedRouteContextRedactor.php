@@ -370,7 +370,7 @@ final class MatchedRouteContextRedactor
      */
     private function toText($value): string
     {
-        return is_float($value) ? str_replace(localeconv()['decimal_point'], '.', (string) $value) : (string) $value;
+        return is_float($value) ? str_replace(substr(localeconv()['decimal_point'], 0, 1), '.', (string) $value) : (string) $value;
     }
 
     private function redactQueryItem(string $item): string
