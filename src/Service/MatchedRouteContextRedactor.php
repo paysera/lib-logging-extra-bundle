@@ -7,16 +7,21 @@ namespace Paysera\LoggingExtraBundle\Service;
 final class MatchedRouteContextRedactor
 {
     private const REQUEST_URI_KEY = 'request_uri';
+    private const ROUTE_KEY = 'route';
     private const ROUTE_PARAMETERS_KEY = 'route_parameters';
     private const REDACTED = '[redacted]';
     private const QUERY_SEPARATOR = '?';
     private const ITEM_SEPARATOR = '&';
     private const VALUE_SEPARATOR = '=';
     private const SEGMENT_SEPARATOR = '/';
+    private const LABEL_SEPARATOR = '.';
     private const RESERVED_PARAMETER_PREFIX = '_';
     private const PLAIN_BARE_ITEM = '~\A[A-Za-z_.\-]{1,40}\z~';
-    private const ORIGIN_PATTERN = '~\A(?<scheme>[a-z][a-z0-9+.\-]*://|//(?=[^/]*@))(?:[^/]*@)?(?<host>[^/]*)(?<path>.*)\z~is';
-    private const MINIMUM_PATH_VALUE_LENGTH = 4;
+    private const ORIGIN_PATTERN = '~\A(?<scheme>[a-z][a-z0-9+.\-]*://|//(?=[^/]*@))(?:[^/]*@)?(?<host>[^/]*?)(?<port>:[0-9]*+)?(?<path>(?:/.*)?)\z~is';
+    private const MINIMUM_ANYWHERE_VALUE_LENGTH = 4;
+    private const PATH_KEPT_BYTES = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@]#';
+    private const HOST_KEPT_BYTES = '#[^A-Za-z0-9\-._~!$&\'()*+,;=:@\[\]]#';
+    private const ENCODED_BYTE_FORMAT = '%%%02X';
     private const PLACEHOLDER_FORMAT = '{%s}';
     private const MAXIMUM_VALUE_DEPTH = 32;
     private const RANGE_START = 0;
@@ -27,32 +32,32 @@ final class MatchedRouteContextRedactor
 
     public function redact(array $context): ?array
     {
-        $requestUri = $context[self::REQUEST_URI_KEY] ?? null;
-        if (!is_string($requestUri)) {
+        if (!$this->isMatchedRouteContext($context)) {
             return null;
         }
 
-        $routeParameters = $context[self::ROUTE_PARAMETERS_KEY] ?? null;
         $redacted = [];
         foreach ($context as $key => $value) {
             $redacted[$key] = $value;
         }
-        $pathParameters = is_array($routeParameters) ? $routeParameters : [];
-        $redacted[self::REQUEST_URI_KEY] = $this->redactRequestUri($requestUri, $pathParameters);
-
-        if (array_key_exists(self::ROUTE_PARAMETERS_KEY, $context)) {
-            $redacted[self::ROUTE_PARAMETERS_KEY] = is_array($routeParameters)
-                ? $this->redactRouteParameters($routeParameters)
-                : $this->redactValue($routeParameters);
-        }
+        $routeParameters = $redacted[self::ROUTE_PARAMETERS_KEY];
+        $redacted[self::REQUEST_URI_KEY] = $this->redactRequestUri($redacted[self::REQUEST_URI_KEY], $routeParameters);
+        $redacted[self::ROUTE_PARAMETERS_KEY] = $this->redactRouteParameters($routeParameters);
 
         return $redacted;
+    }
+
+    private function isMatchedRouteContext(array $context): bool
+    {
+        return is_string($context[self::REQUEST_URI_KEY] ?? null)
+            && is_string($context[self::ROUTE_KEY] ?? null)
+            && is_array($context[self::ROUTE_PARAMETERS_KEY] ?? null);
     }
 
     private function redactRequestUri(string $uri, array $routeParameters): string
     {
         $parts = explode(self::QUERY_SEPARATOR, $uri, 2);
-        $location = $this->redactLocation($parts[0], $routeParameters);
+        $location = $this->redactLocation($parts[0], $this->collectRouteValues($routeParameters));
         if (count($parts) === 1) {
             return $location;
         }
@@ -62,38 +67,47 @@ final class MatchedRouteContextRedactor
         return $location . self::QUERY_SEPARATOR . implode(self::ITEM_SEPARATOR, $items);
     }
 
-    private function redactLocation(string $location, array $routeParameters): string
+    /**
+     * @param array<string, string> $values
+     */
+    private function redactLocation(string $location, array $values): string
     {
         if (preg_match(self::ORIGIN_PATTERN, $location, $match) !== 1) {
-            return $this->replacePathValues($location, $routeParameters);
+            return $this->replaceSegmentValues($location, self::SEGMENT_SEPARATOR, self::PATH_KEPT_BYTES, $values);
         }
 
-        return $match['scheme'] . $match['host'] . $this->replacePathValues($match['path'], $routeParameters);
+        return $match['scheme']
+            . $this->replaceSegmentValues($match['host'], self::LABEL_SEPARATOR, self::HOST_KEPT_BYTES, $values)
+            . $match['port']
+            . $this->replaceSegmentValues($match['path'], self::SEGMENT_SEPARATOR, self::PATH_KEPT_BYTES, $values);
     }
 
-    private function replacePathValues(string $path, array $routeParameters): string
+    /**
+     * @param array<string, string> $values
+     */
+    private function replaceSegmentValues(string $text, string $separator, string $keptBytes, array $values): string
     {
-        $segments = explode(self::SEGMENT_SEPARATOR, $path);
+        $segments = explode($separator, $text);
         $decodedSegments = array_map('rawurldecode', $segments);
-        $decodedPath = implode(self::SEGMENT_SEPARATOR, $decodedSegments);
-        $ranges = $this->collectValueRanges($decodedPath, $this->collectPathValues($routeParameters));
+        $decodedText = implode($separator, $decodedSegments);
+        $segmentStarts = $this->collectSegmentStarts($decodedSegments, $separator);
+        $ranges = $this->collectValueRanges($decodedText, $decodedSegments, $segmentStarts, $values);
         if ($ranges === []) {
-            return $path;
+            return $text;
         }
 
-        $segmentStarts = $this->collectSegmentStarts($decodedSegments);
         $replaced = [];
         $nextSegment = 0;
         foreach ($this->groupRangesBySegments($ranges, $segmentStarts) as [$first, $last, $runRanges]) {
             for (; $nextSegment < $first; ++$nextSegment) {
                 $replaced[] = $segments[$nextSegment];
             }
-            $runEnd = $segmentStarts[$last + 1] - strlen(self::SEGMENT_SEPARATOR);
-            $replaced[] = $this->writeRun($decodedPath, $segmentStarts[$first], $runEnd, $runRanges);
+            $runEnd = $segmentStarts[$last + 1] - strlen($separator);
+            $replaced[] = $this->writeRun($decodedText, $segmentStarts[$first], $runEnd, $runRanges, $keptBytes);
             $nextSegment = $last + 1;
         }
 
-        return implode(self::SEGMENT_SEPARATOR, array_merge($replaced, array_slice($segments, $nextSegment)));
+        return implode($separator, array_merge($replaced, array_slice($segments, $nextSegment)));
     }
 
     /**
@@ -136,28 +150,45 @@ final class MatchedRouteContextRedactor
     /**
      * @param array<int, array{int, int, string}> $ranges
      */
-    private function writeRun(string $decodedPath, int $runStart, int $runEnd, array $ranges): string
+    private function writeRun(string $decodedText, int $runStart, int $runEnd, array $ranges, string $keptBytes): string
     {
         $text = '';
         $cursor = $runStart;
         foreach ($ranges as [$start, $end, $key]) {
-            $text .= rawurlencode(substr($decodedPath, $cursor, $start - $cursor)) . sprintf(self::PLACEHOLDER_FORMAT, $key);
+            $text .= $this->encodeRest(substr($decodedText, $cursor, $start - $cursor), $keptBytes)
+                . sprintf(self::PLACEHOLDER_FORMAT, $key);
             $cursor = $end;
         }
 
-        return $text . rawurlencode(substr($decodedPath, $cursor, $runEnd - $cursor));
+        return $text . $this->encodeRest(substr($decodedText, $cursor, $runEnd - $cursor), $keptBytes);
+    }
+
+    private function encodeRest(string $text, string $keptBytes): string
+    {
+        return preg_replace_callback(
+            $keptBytes,
+            static function (array $byte): string {
+                return sprintf(self::ENCODED_BYTE_FORMAT, ord($byte[0]));
+            },
+            $text
+        );
     }
 
     /**
+     * @param string[] $decodedSegments
+     * @param int[] $segmentStarts
      * @param array<string, string> $values
      * @return array<int, array{int, int, string}>
      */
-    private function collectValueRanges(string $decodedPath, array $values): array
+    private function collectValueRanges(string $decodedText, array $decodedSegments, array $segmentStarts, array $values): array
     {
         $ranges = [];
         $priority = 0;
         foreach ($values as $key => $value) {
-            foreach ($this->findValueRanges($decodedPath, $value) as $start => $end) {
+            $valueRanges = strlen($value) >= self::MINIMUM_ANYWHERE_VALUE_LENGTH
+                ? $this->findValueRanges($decodedText, $value)
+                : $this->findWholeSegmentRanges($decodedSegments, $segmentStarts, $value);
+            foreach ($valueRanges as $start => $end) {
                 $ranges[] = [$start, $end, (string) $key, $priority];
             }
             ++$priority;
@@ -172,14 +203,29 @@ final class MatchedRouteContextRedactor
     }
 
     /**
+     * @param string[] $decodedSegments
+     * @param int[] $segmentStarts
      * @return array<int, int>
      */
-    private function findValueRanges(string $decodedPath, string $value): array
+    private function findWholeSegmentRanges(array $decodedSegments, array $segmentStarts, string $value): array
+    {
+        $ranges = [];
+        foreach (array_keys($decodedSegments, $value, true) as $segment) {
+            $ranges[$segmentStarts[$segment]] = $segmentStarts[$segment] + strlen($value);
+        }
+
+        return $ranges;
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function findValueRanges(string $decodedText, string $value): array
     {
         $ranges = [];
         $start = null;
         $end = 0;
-        foreach ($this->findValueEnds($decodedPath, $value) as $valueEnd) {
+        foreach ($this->findValueEnds($decodedText, $value) as $valueEnd) {
             $position = $valueEnd - strlen($value);
             if ($start !== null && $position >= $end) {
                 $ranges[$start] = $end;
@@ -280,13 +326,13 @@ final class MatchedRouteContextRedactor
      * @param string[] $decodedSegments
      * @return int[]
      */
-    private function collectSegmentStarts(array $decodedSegments): array
+    private function collectSegmentStarts(array $decodedSegments, string $separator): array
     {
         $segmentStarts = [];
         $offset = 0;
         foreach ($decodedSegments as $decodedSegment) {
             $segmentStarts[] = $offset;
-            $offset += strlen($decodedSegment) + strlen(self::SEGMENT_SEPARATOR);
+            $offset += strlen($decodedSegment) + strlen($separator);
         }
         $segmentStarts[] = $offset;
 
@@ -296,15 +342,15 @@ final class MatchedRouteContextRedactor
     /**
      * @return array<string, string>
      */
-    private function collectPathValues(array $routeParameters): array
+    private function collectRouteValues(array $routeParameters): array
     {
         $values = [];
         foreach ($routeParameters as $key => $value) {
             if ($this->isReserved((string) $key) || !(is_string($value) || is_int($value) || is_float($value))) {
                 continue;
             }
-            $stringValue = trim((string) $value, self::SEGMENT_SEPARATOR);
-            if (strlen($stringValue) >= self::MINIMUM_PATH_VALUE_LENGTH) {
+            $stringValue = trim($this->toText($value), self::SEGMENT_SEPARATOR);
+            if ($stringValue !== '') {
                 $values[(string) $key] = $stringValue;
             }
         }
@@ -317,6 +363,14 @@ final class MatchedRouteContextRedactor
         });
 
         return $values;
+    }
+
+    /**
+     * @param string|int|float $value
+     */
+    private function toText($value): string
+    {
+        return is_float($value) ? str_replace(substr(localeconv()['decimal_point'], 0, 1), '.', (string) $value) : (string) $value;
     }
 
     private function redactQueryItem(string $item): string

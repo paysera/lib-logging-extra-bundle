@@ -35,6 +35,7 @@ class FunctionalMatchedRouteRecordTest extends FunctionalTestCase
 
         $container->get('public_logger')->info('Application record', [
             'request_uri' => 'http://localhost/avatar/routeuser12345.jpg?sample1234',
+            'route' => 'avatar',
             'route_parameters' => ['userId' => 'routeuser12345'],
         ]);
         $message = $this->findMessage($container, 'Application record');
