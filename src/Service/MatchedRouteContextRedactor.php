@@ -366,7 +366,12 @@ final class MatchedRouteContextRedactor
      */
     private function toText($value): string
     {
-        return is_float($value) ? str_replace(substr(localeconv()['decimal_point'], 0, 1), '.', (string) $value) : (string) $value;
+        return is_float($value) ? str_replace($this->decimalSeparatorAsPhp7WritesIt(), '.', (string) $value) : (string) $value;
+    }
+
+    private function decimalSeparatorAsPhp7WritesIt(): string
+    {
+        return substr(localeconv()['decimal_point'], 0, 1);
     }
 
     private function redactQueryItem(string $item): string
