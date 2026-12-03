@@ -561,6 +561,31 @@ class MatchedRouteRecordProcessorTest extends TestCase
     }
 
     /**
+     * @dataProvider decimalSeparatorLocalesDataProvider
+     */
+    public function testReplacesAFloatValueUnderALocaleWithAnotherDecimalSeparator(array $locales): void
+    {
+        $previousLocale = setlocale(LC_NUMERIC, '0');
+        if (setlocale(LC_NUMERIC, $locales) === false) {
+            $this->markTestSkipped('None of these locales is installed: ' . implode(', ', $locales));
+        }
+
+        try {
+            $requestUri = $this->processMatchedRoute('/rates/12.75/apply', ['rate' => 12.75])['request_uri'];
+        } finally {
+            setlocale(LC_NUMERIC, $previousLocale);
+        }
+
+        $this->assertSame('/rates/{rate}/apply', $requestUri);
+    }
+
+    public function decimalSeparatorLocalesDataProvider(): Generator
+    {
+        yield 'A decimal comma' => [['lt_LT.UTF-8', 'lt_LT.utf8', 'de_DE.UTF-8', 'de_DE.utf8']];
+        yield 'A decimal separator of two bytes' => [['ps_AF.UTF-8', 'ps_AF.utf8']];
+    }
+
+    /**
      * @dataProvider leavesRecordUntouchedDataProvider
      */
     public function testLeavesRecordUntouched(array $context): void
