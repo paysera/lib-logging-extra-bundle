@@ -1,0 +1,17 @@
+imports:
+    - { resource: basic.yml }
+
+paysera_logging_extra:
+    trace_id_forwarding:
+        enabled: true
+
+services:
+    public_rest_client_common_middleware:
+        alias: paysera_logging_extra.rest_client_common.trace_id_middleware
+        public: true
+    public_rest_client_middleware_middleware:
+        alias: paysera_logging_extra.rest_client_middleware.trace_id_middleware
+        public: true
+    public_iteration_end_listener:
+        alias: paysera_logging_extra.listener.iteration_end
+        public: true

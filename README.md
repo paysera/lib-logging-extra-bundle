@@ -116,6 +116,52 @@ header cannot inject control characters or bloat log lines. Requests without the
 commands) simply carry no `trace_id` field, and the id is reset between reused iterations of a
 long-running process (PHP-FPM, RoadRunner) so it cannot leak from one request into the next.
 
+#### Forwarding to other services
+
+The bundle can also send the inbound trace ID on the application's own REST calls. It is off by default:
+
+```yaml
+paysera_logging_extra:
+    trace_id_forwarding:
+        enabled: true
+```
+
+An empty `trace_id_forwarding:` key also turns it on. To keep it off, leave the key out or set `enabled: false`.
+
+When on, the bundle registers the `TraceIdMiddleware` of each installed REST client library, and the library
+attaches it to the client factories it reaches:
+
+- `evp/lib-rest-client-common` 4.3 or later: every child of `evp_rest_client.client_factory`. The library's
+  `ClientConfigurator` must be wired in the application, as `evp/lib-rest-client-bundle` does;
+- `evp/lib-rest-client-middleware` 1.1 or later: every service of `paysera/lib-rest-client-common` 2.x whose own
+  definition names a `ClientFactoryAbstract` class. `EvpRestClientMiddlewareBundle` must be registered in the
+  application.
+
+The build does not check that wiring: without it the clients of that library forward nothing.
+
+A library that is missing or older is skipped. The build fails when neither can forward, or when `enabled`
+comes from an environment variable.
+
+The bundle adds `Paysera-Trace-Id` only when the inbound request carried a valid one, and never makes one up.
+A header the caller already set stays as it is.
+Console commands and workers have no inbound request, so they send none.
+If the application has its own trace ID adapter for these libraries, drop it when turning this on.
+
+**There is no host allow-list.** Once on, a client factory that points at an external partner sends the header too.
+Before turning it on, check where every client factory points and exclude the external ones:
+
+- `paysera/lib-rest-client-common` 2.x: tag the factory `evp_rest_client_middleware.no_middlewares`.
+  This also drops the correlation ID middleware. The tag does not help a factory whose `parent` is itself
+  a non-abstract, untagged client factory: it inherits the parent's middlewares;
+- `evp/lib-rest-client-common`: define the factory without the `evp_rest_client.client_factory` parent.
+  The tag has no effect on these factories.
+
+A redirect can carry the header too: when an internal service redirects to another host and the client follows it,
+the header goes to that host.
+
+A container test in the application that asserts the exact list of factories with the middleware is recommended:
+a new factory then fails the build until someone has checked where it points.
+
 ### Route records keep names, not values
 
 Symfony's router logs `Matched route "{route}".` with the request URI and the route parameters in its context.
