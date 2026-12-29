@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Paysera\LoggingExtraBundle\DependencyInjection;
 
+use Closure;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\HttpKernel\DependencyInjection\Extension;
@@ -21,5 +22,8 @@ class PayseraLoggingExtraExtension extends Extension
 
         $container->setParameter('paysera_logging_extra.application_name', $config['application_name']);
         $container->setParameter('paysera_logging_extra.grouped_exceptions', $config['grouped_exceptions']);
+
+        $traceIdForwardingConfigurator = new TraceIdForwardingConfigurator(Closure::fromCallable('class_exists'));
+        $traceIdForwardingConfigurator->configure($container, $config['trace_id_forwarding']['enabled'] ?? null);
     }
 }

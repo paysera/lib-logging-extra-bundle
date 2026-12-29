@@ -4,6 +4,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 3.8.0
+### Added
+- The inbound trace ID can be forwarded on outgoing REST calls with `trace_id_forwarding.enabled: true`.
+  It is off by default, so an upgrade alone changes nothing.
+  - It registers the `TraceIdMiddleware` of each installed REST client library that has one:
+    `evp/lib-rest-client-common` 4.3 or later and `evp/lib-rest-client-middleware` 1.1 or later.
+  - The bundle adds `Paysera-Trace-Id` only when the inbound request carried a valid one.
+    Nothing is added after the value is reset at the end of an iteration.
+  - The container build fails when it is on and neither library can forward,
+    or when `enabled` comes from an environment variable.
+  - There is no host allow-list: a client factory that points at an external partner sends the header too,
+    unless the application excludes it. See "Forwarding to other services" in the README.
+
 ## 3.7.1
 ### Fixed
 - Matched route records: a float route value is matched with a `.` under every locale.
