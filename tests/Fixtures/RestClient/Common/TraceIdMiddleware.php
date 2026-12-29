@@ -6,7 +6,7 @@ namespace Evp\Component\RestClientCommon\Middleware;
 
 use Psr\Http\Message\RequestInterface;
 
-class TraceIdMiddleware
+class TraceIdMiddleware implements MiddlewareBuilderInterface
 {
     private TraceIdProviderInterface $traceIdProvider;
 
@@ -22,7 +22,7 @@ class TraceIdMiddleware
                 $traceId = $this->traceIdProvider->getTraceId();
 
                 return $handler(
-                    $traceId === null || $request->hasHeader('Paysera-Trace-Id')
+                    in_array($traceId, [null, ''], true) || $request->hasHeader('Paysera-Trace-Id')
                         ? $request
                         : $request->withHeader('Paysera-Trace-Id', $traceId),
                     $options

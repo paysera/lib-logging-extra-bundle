@@ -21,7 +21,7 @@ class TraceIdMiddleware
             $traceId = $this->traceIdProvider->getTraceId();
 
             return $handler(
-                $traceId === null || $request->hasHeader('Paysera-Trace-Id')
+                in_array($traceId, [null, ''], true) || $request->getHeaderLine('Paysera-Trace-Id') !== ''
                     ? $request
                     : $request->withHeader('Paysera-Trace-Id', $traceId),
                 $options

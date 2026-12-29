@@ -143,7 +143,7 @@ A library that is missing or older is skipped. The build fails when neither can 
 comes from an environment variable.
 
 The bundle adds `Paysera-Trace-Id` only when the inbound request carried a valid one, and never makes one up.
-A header the caller already set stays as it is.
+A non-empty header the caller already set stays as it is.
 Console commands and workers have no inbound request, so they send none.
 If the application has its own trace ID adapter for these libraries, drop it when turning this on.
 
